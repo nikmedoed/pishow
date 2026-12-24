@@ -1,4 +1,6 @@
 import logging
+import os
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import List, Optional
@@ -21,9 +23,24 @@ class QueueItem:
         return UPLOADED_RAW_DIR / self.relative_path
 
 
+def _raw_files():
+    for root, folders, names in os.walk(UPLOADED_RAW_DIR):
+        parent = Path(root)
+        folders[:] = [
+            name
+            for name in folders
+            if not name.startswith(".") and not (parent == UPLOADED_RAW_DIR and name == "failed")
+        ]
+        for name in names:
+            path = parent / name
+            if not name.startswith(".") and path.suffix.lower() in ALL_EXTENSIONS and path.is_file():
+                yield path
+
+
 class ConversionQueue:
     def __init__(self) -> None:
-        self.items: List[QueueItem] = []
+        self.items: deque[QueueItem] = deque()
+        self.failed: set[str] = set()
         self.refresh_from_disk()
 
     def __len__(self) -> int:
@@ -44,35 +61,29 @@ class ConversionQueue:
         try:
             if not UPLOADED_RAW_DIR.is_dir():
                 raise FileNotFoundError(UPLOADED_RAW_DIR)
-            for file_path in sorted(UPLOADED_RAW_DIR.rglob("*")):
-                if not file_path.is_file():
-                    continue
+            for file_path in _raw_files():
                 relative_path = file_path.relative_to(UPLOADED_RAW_DIR)
-                parts = relative_path.parts
-                if parts and parts[0] == "failed":
-                    continue
                 suffix = file_path.suffix.lower()
-                if suffix == ".txt" or suffix not in ALL_EXTENSIONS:
-                    continue
                 relative = relative_path.as_posix()
-                if relative in known_paths:
+                if relative in known_paths or relative in self.failed:
                     continue
                 file_type = "video" if suffix in VIDEO_SUFFIXES else "image"
                 new_items.append(QueueItem(relative_path=relative, file_type=file_type))
         except OSError as exc:
             logger.warning("Raw upload directory %s is not available yet: %s", UPLOADED_RAW_DIR, exc)
-            self.items = preserved
+            self.items = deque(preserved)
             return 0
         new_items.sort(key=lambda item: item.relative_path)
         if new_items:
             logger.debug("Queued %s new files", len(new_items))
-        self.items = preserved + new_items
+        self.items = deque(preserved)
+        self.items.extend(new_items)
         return len(new_items)
 
     def pop_next(self) -> Optional[QueueItem]:
         if not self.items:
             return None
-        return self.items.pop(0)
+        return self.items.popleft()
 
     def push_back(self, item: QueueItem) -> None:
         if item.absolute_path.exists():
@@ -80,4 +91,4 @@ class ConversionQueue:
 
     def push_front(self, item: QueueItem) -> None:
         if item.absolute_path.exists():
-            self.items.insert(0, item)
+            self.items.appendleft(item)

@@ -1,25 +1,46 @@
 import shutil
-from fastapi import APIRouter, Request, Form, UploadFile, File
-from fastapi.responses import JSONResponse
-from starlette.responses import RedirectResponse, HTMLResponse
+from pathlib import PureWindowsPath
+
+from starlette.concurrency import run_in_threadpool
+from starlette.datastructures import UploadFile
+from starlette.exceptions import HTTPException
+from starlette.requests import Request
+from starlette.responses import JSONResponse, RedirectResponse
+from starlette.routing import Route
 
 from src.device_manager import SETTINGS_LIST
-from src.settings import device_queue_manager, templates, UPLOADED_RAW_DIR, UPLOADED_DIR
+from src.routes.devices import on_device_worker
+from src.routes.settings import required, save_settings, settings_page
+from src.settings import UPLOADED_DIR, UPLOADED_RAW_DIR, device_queue_manager, templates
 from src.utils.converter_control import (
     get_conversion_status,
     is_conversion_running,
     request_restart,
     start_conversion,
 )
+from src.utils.device import valid_device_id
 from src.utils.files import count_files_recursive
-
-router = APIRouter(prefix="/admin", tags=["admin"])
+from src.utils.storage import staged_file
 
 SETTINGS_CHECKS = {**SETTINGS_LIST, "video_background": "Video Background"}
 
 
-@router.get("", response_class=HTMLResponse)
+def _validated_id(value):
+    if not valid_device_id(value):
+        raise HTTPException(400, "Invalid device ID")
+    return value
+
+
 async def admin_dashboard(request: Request):
+    counts = await run_in_threadpool(_upload_counts)
+    return await on_device_worker(_render_dashboard, request, counts)
+
+
+def _upload_counts():
+    return count_files_recursive(UPLOADED_RAW_DIR), count_files_recursive(UPLOADED_DIR)
+
+
+def _render_dashboard(request, counts):
     devices = device_queue_manager.devices_info
     md = device_queue_manager.media_dict
     media_total = len(md)
@@ -29,39 +50,42 @@ async def admin_dashboard(request: Request):
 
     update_msg = request.session.pop("update_msg", None)
     conversion_state = get_conversion_status()
-    response = templates.TemplateResponse("admin.jinja2", {
-        "request": request,
-        "devices": devices,
-        "media_total": media_total,
-        "media_photos": media_photos,
-        "media_videos": media_videos,
-        "update_msg": update_msg,
-        "device_queue_manager": device_queue_manager,
-        "settings_checks": SETTINGS_CHECKS,
-        "upload_raw": count_files_recursive(UPLOADED_RAW_DIR),
-        "uploaded": count_files_recursive(UPLOADED_DIR),
-        "conversion_state": conversion_state,
-        "conversion_active": is_conversion_running() or conversion_state.get("status") in {"running", "scheduled", "restarting"},
-        "collections": collections,
-        "collection_labels": collection_labels,
-        "default_collections": device_queue_manager.default_collections,
-    })
+    response = templates.TemplateResponse(
+        request,
+        "admin.jinja2",
+        {
+            "devices": devices,
+            "media_total": media_total,
+            "media_photos": media_photos,
+            "media_videos": media_videos,
+            "update_msg": update_msg,
+            "device_queue_manager": device_queue_manager,
+            "settings_checks": SETTINGS_CHECKS,
+            "upload_raw": counts[0],
+            "uploaded": counts[1],
+            "conversion_state": conversion_state,
+            "conversion_active": is_conversion_running()
+            or conversion_state.get("status") in {"running", "scheduled", "restarting"},
+            "collections": collections,
+            "collection_labels": collection_labels,
+            "default_collections": device_queue_manager.default_collections,
+        },
+    )
     return response
 
 
-@router.post("/defaults/collections")
-async def update_default_collections(request: Request, collections: list[str] = Form(None)):
-    selected = collections or []
-    device_queue_manager.set_default_collections(selected)
+async def update_default_collections(request: Request):
+    async with request.form() as form:
+        selected = form.getlist("collections")
+    await on_device_worker(device_queue_manager.set_default_collections, selected)
     request.session["update_msg"] = "Default collections updated."
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.post("/update_content")
 async def update_content(request: Request):
-    new_keys = device_queue_manager.media_dict.sync_files()
+    new_keys = await run_in_threadpool(device_queue_manager.media_dict.sync_files)
     if new_keys:
-        device_queue_manager.update_query(new_keys)
+        await on_device_worker(device_queue_manager.add_new_media, new_keys)
         update_status = f"New media added: {len(new_keys)}"
     else:
         update_status = "No new media found."
@@ -69,60 +93,70 @@ async def update_content(request: Request):
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.post("/clear_queue")
-async def clear_queue(request: Request, device_id: str = Form(...)):
-    device_queue_manager.delete_queue(device_id)
+async def clear_queue(request: Request):
+    async with request.form() as form:
+        device_id = _validated_id(required(form, "device_id"))
+    await on_device_worker(device_queue_manager.delete_queue, device_id)
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.post("/delete_device")
-async def delete_device(request: Request, device_id: str = Form(...)):
-    device_queue_manager.delete_device(device_id)
+async def delete_device(request: Request):
+    async with request.form() as form:
+        device_id = _validated_id(required(form, "device_id"))
+    await on_device_worker(device_queue_manager.delete_device, device_id)
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.get("/{device_id}", response_class=HTMLResponse)
-async def admin_device_settings(request: Request, device_id: str):
-    device_info = device_queue_manager.get_device_info(device_id)
-    collections, collection_labels = device_queue_manager.list_collections()
-    selected_collections = device_info.collections or device_queue_manager.default_collections
-    return templates.TemplateResponse("settings.jinja2", {
-        "request": request,
-        "settings": device_info.__dict__,
-        "device_id": device_id,
-        "form_action": f"/admin/{device_id}",
-        "settings_checks": SETTINGS_LIST,
-        "collections": collections,
-        "collection_labels": collection_labels,
-        "selected_collections": selected_collections,
-        "default_collections": device_queue_manager.default_collections,
-        "uses_default_collections": device_info.collections is None,
-        "show_default_controls": device_info.collections is not None,
-        "reset_action": f"/admin/{device_id}/collections/reset",
-        "quick_start_action": f"/admin/{device_id}/collections/quick",
-    })
+async def admin_device_settings(request):
+    device_id = _validated_id(request.path_params["device_id"])
+    if request.method == "POST":
+        async with request.form() as form:
+            await on_device_worker(save_settings, device_id, form)
+        return RedirectResponse("/admin", 303)
+    return await on_device_worker(settings_page, request, device_id, admin=True)
 
 
-@router.post("/{device_id}/collections/reset")
-async def reset_device_collections(request: Request, device_id: str):
-    device_queue_manager.update_device_info(device_id, collections=None)
+async def reset_device_collections(request: Request):
+    device_id = _validated_id(request.path_params["device_id"])
+    await on_device_worker(device_queue_manager.update_device_info, device_id, collections=None)
     request.session["update_msg"] = "Collections reset to default."
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.post("/{device_id}/collections/quick")
-async def quick_start_device_collection(request: Request, device_id: str, collection: str = Form(...)):
-    device_queue_manager.update_device_info(device_id, collections=[collection], force_reset_queue=True)
+async def quick_start_device_collection(request: Request):
+    device_id = _validated_id(request.path_params["device_id"])
+    async with request.form() as form:
+        collection = required(form, "collection")
+    await on_device_worker(device_queue_manager.update_device_info, device_id, collections=[collection], force_reset_queue=True)
     request.session["update_msg"] = "Quick start collection saved."
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.post("/upload")
-async def upload_files(request: Request, files: list[UploadFile] = File(...)):
+async def upload_files(request):
+    async with request.form() as form:
+        files = form.getlist("files")
+        if not files or not all(isinstance(f, UploadFile) for f in files):
+            raise HTTPException(422, "Expected uploaded files")
+        return await run_in_threadpool(_store_uploads, request, files)
+
+
+def _store_uploads(request, files):
+    for file in files:
+        name = file.filename
+        if (
+            not name
+            or name in (".", "..")
+            or PureWindowsPath(name).name != name
+            or ":" in name
+            or "\x00" in name
+        ):
+            raise HTTPException(400, "Invalid filename")
+        if (UPLOADED_RAW_DIR / name).is_symlink():
+            raise HTTPException(400, "Invalid destination")
     try:
         for file in files:
             destination = UPLOADED_RAW_DIR / file.filename
-            with open(destination, "wb") as buffer:
+            with staged_file(destination) as temporary, temporary.open("wb") as buffer:
                 shutil.copyfileobj(file.file, buffer)
         port = str(request.url.port or "8000")
         conversion_message = start_conversion(port)
@@ -133,16 +167,14 @@ async def upload_files(request: Request, files: list[UploadFile] = File(...)):
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.post("/convert")
 async def convert_existing_files(request: Request):
     port = str(request.url.port or "8000")
-    request.session["update_msg"] = start_conversion(port)
+    request.session["update_msg"] = await run_in_threadpool(start_conversion, port)
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.post("/conversion/restart")
 async def restart_conversion(request: Request):
-    if request_restart():
+    if await run_in_threadpool(request_restart):
         message = "Conversion restart requested."
     else:
         message = "Converter is not active."
@@ -150,38 +182,21 @@ async def restart_conversion(request: Request):
     return RedirectResponse(url="/admin", status_code=303)
 
 
-@router.get("/conversion/status")
-async def conversion_status() -> JSONResponse:
+async def conversion_status(request) -> JSONResponse:
     return JSONResponse(get_conversion_status())
 
 
-@router.post("/{device_id}")
-async def update_admin_device_settings(
-        request: Request,
-        device_id: str,
-        photo_time: int = Form(15),
-        only_photo: bool = Form(False),
-        modern_mode: bool = Form(False),
-        sequential_mode: bool = Form(False),
-        show_counters: bool = Form(False),
-        show_names: bool = Form(False),
-        video_sound: bool = Form(False),
-        video_background: str = Form("static"),
-        name: str = Form(""),
-        collections: list[str] = Form(None),
-):
-    photo_time = max(photo_time, 5)
-    device_queue_manager.update_device_info(
-        device_id,
-        photo_time=photo_time,
-        only_photo=only_photo,
-        modern_mode=modern_mode,
-        sequential_mode=sequential_mode,
-        show_counters=show_counters,
-        video_background=video_background == "video",
-        video_sound=video_sound,
-        show_names=show_names,
-        name=name,
-        collections=collections,
-    )
-    return RedirectResponse(url="/admin", status_code=303)
+routes = [
+    Route("/admin", admin_dashboard, methods=["GET"]),
+    Route("/admin/defaults/collections", update_default_collections, methods=["POST"]),
+    Route("/admin/update_content", update_content, methods=["POST"]),
+    Route("/admin/clear_queue", clear_queue, methods=["POST"]),
+    Route("/admin/delete_device", delete_device, methods=["POST"]),
+    Route("/admin/{device_id}/collections/reset", reset_device_collections, methods=["POST"]),
+    Route("/admin/{device_id}/collections/quick", quick_start_device_collection, methods=["POST"]),
+    Route("/admin/upload", upload_files, methods=["POST"]),
+    Route("/admin/convert", convert_existing_files, methods=["POST"]),
+    Route("/admin/conversion/restart", restart_conversion, methods=["POST"]),
+    Route("/admin/conversion/status", conversion_status, methods=["GET"]),
+    Route("/admin/{device_id}", admin_device_settings, methods=["GET", "HEAD", "POST"]),
+]

@@ -1,4 +1,6 @@
 import logging
+import os
+from abc import ABC, abstractmethod
 from pathlib import Path
 from threading import Event, Thread
 
@@ -6,97 +8,116 @@ from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
 
 from src.settings import (
-    CONVERT_LOCK_FILE,
-    MEDIA_RETRY_INTERVAL_SECONDS,
-    media_handler,
     MEDIA_DIR,
+    MEDIA_RETRY_INTERVAL_SECONDS,
     UPLOADED_RAW_DIR,
+    VIDEO_BACKGROUND_SUFFIX,
     ensure_media_directories,
+    media_handler,
 )
 
 logger = logging.getLogger("Watchdog")
 
+
 class MediaFolderHandler(FileSystemEventHandler):
-    def __init__(self, media_dict):
-        self.media_dict = media_dict
+    """Signal the worker without scanning the library in watchdog callbacks."""
 
-    def _should_ignore(self, event):
-        event_path = Path(event.src_path).resolve()
-        if UPLOADED_RAW_DIR.resolve() in event_path.parents:
-            return True
-        return False
+    def __init__(self, pending: Event):
+        self.pending = pending
+        self.root = MEDIA_DIR.absolute()
+        self.raw = UPLOADED_RAW_DIR.absolute()
 
-    def on_created(self, event):
-        if event.is_directory or self._should_ignore(event) or CONVERT_LOCK_FILE.exists():
-            return
-        logger.debug("Watchdog syncing after create: %s", event.src_path)
-        self.media_dict.sync_files()
+    def _visible(self, path):
+        if not path or path.endswith(VIDEO_BACKGROUND_SUFFIX):
+            return False
+        absolute = Path(path).absolute()
+        if not absolute.is_relative_to(self.root) or absolute.is_relative_to(self.raw):
+            return False
+        return not any(part.startswith(".") for part in absolute.relative_to(self.root).parts)
 
-    def on_deleted(self, event):
-        if event.is_directory or self._should_ignore(event) or CONVERT_LOCK_FILE.exists():
-            return
-        logger.debug("Watchdog syncing after delete: %s", event.src_path)
-        self.media_dict.sync_files()
+    def on_any_event(self, event):
+        if event.event_type in {"created", "deleted", "moved"} and (
+            self._visible(event.src_path) or self._visible(event.dest_path)
+        ):
+            self.pending.set()
 
 
-class MediaObserver:
-    def __init__(self):
-        self._stop_event = Event()
+class DirectoryWatch(ABC):
+    """Own one observer and reconnect when its directory or emitter is replaced."""
+
+    def __init__(self, directory, handler, *, startup_delay=0):
+        self.directory = directory
+        self.handler = handler
+        self.startup_delay = startup_delay
+        self.stopped = Event()
         self._thread = Thread(target=self._run, daemon=True)
-        self._observer = None
 
-    @staticmethod
-    def _stop_observer(observer):
-        try:
-            observer.stop()
-        except RuntimeError:
-            pass
-        observer.join()
+    @abstractmethod
+    def connected(self):
+        """Reconcile files that arrived while disconnected."""
+
+    @abstractmethod
+    def poll(self, interval):
+        """Handle pending events. Return False to reconnect."""
 
     def _run(self):
-        while not self._stop_event.is_set():
-            if not ensure_media_directories():
-                self._stop_event.wait(MEDIA_RETRY_INTERVAL_SECONDS)
-                continue
+        if self.stopped.wait(self.startup_delay):
+            return
+        while not self.stopped.is_set():
+            if ensure_media_directories():
+                try:
+                    self._observe()
+                except OSError as exc:
+                    logger.warning("Waiting for %s: %s", self.directory, exc)
+            self.stopped.wait(MEDIA_RETRY_INTERVAL_SECONDS)
 
-            observer = Observer()
-            event_handler = MediaFolderHandler(media_handler)
-            observer_started = False
-            try:
-                media_handler.sync_files()
-                observer.schedule(event_handler, str(MEDIA_DIR), recursive=True)
-                observer.start()
-                observer_started = True
-            except OSError as exc:
-                logger.warning("Media observer waiting for %s: %s", MEDIA_DIR, exc)
-                if observer_started:
-                    self._stop_observer(observer)
-                self._stop_event.wait(MEDIA_RETRY_INTERVAL_SECONDS)
-                continue
-
-            self._observer = observer
-            logger.info("Media observer started for %s", MEDIA_DIR)
-            while not self._stop_event.wait(MEDIA_RETRY_INTERVAL_SECONDS):
-                if not ensure_media_directories() or not observer.is_alive():
-                    logger.warning("Media observer paused until %s is available", MEDIA_DIR)
-                    self._stop_observer(observer)
+    def _observe(self):
+        original = self.directory.stat()
+        observer = Observer()
+        try:
+            observer.schedule(self.handler, str(self.directory), recursive=True)
+            observer.start()
+            if not self.stopped.is_set():
+                self.connected()
+            while not self.stopped.is_set():
+                if not self.poll(MEDIA_RETRY_INTERVAL_SECONDS):
                     break
-            self._observer = None
+                if not observer.is_alive() or not all(e.is_alive() for e in observer.emitters):
+                    break
+                if not os.path.samestat(original, self.directory.stat()):
+                    break
+        finally:
+            observer.stop()
+            if observer.ident is not None:
+                observer.join()
 
     def start(self):
-        if not self._thread.is_alive():
-            self._thread.start()
+        self._thread.start()
 
     def stop(self):
-        self._stop_event.set()
-        observer = self._observer
-        if observer is not None:
-            self._stop_observer(observer)
-            self._observer = None
+        self.stopped.set()
 
     def join(self):
-        if self._thread.is_alive():
-            self._thread.join(timeout=MEDIA_RETRY_INTERVAL_SECONDS + 1)
+        self._thread.join(timeout=MEDIA_RETRY_INTERVAL_SECONDS + 1)
 
 
-media_observer = MediaObserver()
+class MediaObserver(DirectoryWatch):
+    def __init__(self):
+        self._pending = Event()
+        super().__init__(MEDIA_DIR, MediaFolderHandler(self._pending))
+
+    def connected(self):
+        media_handler.sync_files()
+
+    def poll(self, interval):
+        if self._pending.wait(interval):
+            # Bound batching latency even during continuous imports.
+            if self.stopped.wait(0.5):
+                return False
+            self._pending.clear()
+            media_handler.sync_files()
+        return media_handler.synced and ensure_media_directories()
+
+    def stop(self):
+        super().stop()
+        self._pending.set()

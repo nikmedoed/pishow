@@ -182,5 +182,5 @@ dist-ssr
 frontend/index.html
 /gallery
 *.pkl
-uv.lock
+.ruff_cache/
 storage/

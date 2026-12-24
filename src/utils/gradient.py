@@ -6,8 +6,8 @@ import random
 def get_random_pastel_color():
     h = random.random()
     s = random.uniform(0.4, 0.6)
-    l = random.uniform(0.75, 0.85)
-    r, g, b = colorsys.hls_to_rgb(h, l, s)
+    lightness = random.uniform(0.75, 0.85)
+    r, g, b = colorsys.hls_to_rgb(h, lightness, s)
     return '#{:02x}{:02x}{:02x}'.format(int(r * 255), int(g * 255), int(b * 255))
 
 

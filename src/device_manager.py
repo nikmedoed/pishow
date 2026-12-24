@@ -4,13 +4,13 @@ from pathlib import Path
 from typing import Optional, Tuple, Union
 
 from src.media import MediaDict, MediaFile
-from src.queue import DeviceQueue
-from src.queue import logger
+from src.queue import DeviceQueue, logger
 from src.utils.media_collections import (
     COLLECTION_ROOT_ID,
+    describe_collections,
     normalize_collection_id,
-    scan_collections,
 )
+from src.utils.storage import save_pickle
 
 SETTINGS_LIST = {
     'only_photo': 'Photo only mode',
@@ -84,10 +84,9 @@ class DeviceQueueManager:
 
     def _save_devices_info(self):
         try:
-            with self.devices_info_file.open("wb") as f:
-                pickle.dump(self.devices_info, f)
+            save_pickle(self.devices_info_file, self.devices_info)
         except Exception as e:
-            print(f"Error saving device info: {e}")
+            logger.error("Error saving device info: %s", e)
 
     def _normalize_collection_ids(self, collection_ids: Optional[list[str]], allow_empty: bool = False):
         if collection_ids is None:
@@ -118,8 +117,7 @@ class DeviceQueueManager:
 
     def _save_default_collections(self):
         try:
-            with self.default_collections_file.open("wb") as f:
-                pickle.dump(self.default_collections, f)
+            save_pickle(self.default_collections_file, self.default_collections)
         except Exception as e:
             logger.error(f"Error saving default collections: {e}")
 
@@ -135,29 +133,14 @@ class DeviceQueueManager:
 
     def set_default_collections(self, collections: list[str]):
         normalized = self._normalize_collection_ids(collections, allow_empty=True) or [COLLECTION_ROOT_ID]
+        if normalized == self.default_collections:
+            return
         self.default_collections = normalized
         self._save_default_collections()
         self._reset_default_queues()
 
     def list_collections(self):
-        collections, labels = scan_collections(
-            self.media_dict.media_dir,
-            self.media_dict.background_suffix or "",
-            self.media_dict.uploaded_media_raw,
-        )
-        # Detect mismatches to trigger a resync before next queue build.
-        total_scanned = sum(c.files_count for c in collections)
-        cached_total = len(self.media_dict)
-        if total_scanned != cached_total:
-            self.media_dict.mark_dirty()
-        else:
-            # Also compare per-collection counts for drift.
-            for c in collections:
-                cached_count = len(self.media_dict.collections_index.get(c.id, ()))
-                if cached_count != c.files_count:
-                    self.media_dict.mark_dirty()
-                    break
-        return collections, labels
+        return describe_collections(self.media_dict.collections_index)
 
     def delete_queue(self, device_id: str):
         dq = self.device_queues.get(device_id)
@@ -189,7 +172,6 @@ class DeviceQueueManager:
 
     def reset_device_queue(self, device_id: str):
         dq, _ = self.get_device_data(device_id)
-        dq.delete_dump()
         dq.update_queue(replace=True)
 
     def get_device_data(self, device_id: str) -> Tuple[DeviceQueue, DeviceInfo]:
@@ -200,12 +182,16 @@ class DeviceQueueManager:
                 self.media_dict,
                 self.storage_dir,
                 shuffle=not device_info.sequential_mode,
+                active_count_getter=lambda: self.media_dict.count_for_collections(
+                    self.get_active_collections(self.get_device_info(device_id))
+                ),
                 active_keys_getter=lambda: self._device_active_keys(device_id),
             )
             self.device_queues[device_id] = dq
         else:
             dq = self.device_queues[device_id]
             dq.shuffle = not device_info.sequential_mode
+        dq.static_background = not device_info.video_background
         return dq, device_info
 
     def get_next(self, device_id: str) -> Optional[Union[MediaFile, Tuple[MediaFile, int, int]]]:
@@ -216,9 +202,13 @@ class DeviceQueueManager:
             logger.warning(f"No media found for device and settings {device_id}.")
         return media
 
-    def update_query(self, _keys: list | None = None):
-        for dq in self.device_queues.values():
-            dq.update_queue()
+    def add_new_media(self, keys):
+        # Keep the remaining order and avoid replaying already shown slides.
+        for device_id, dq in self.device_queues.items():
+            active = set(self.get_active_collections(self.devices_info[device_id]))
+            added = [key for key in keys if (item := self.media_dict.get(key)) and item.collection_id in active]
+            if added:
+                dq.update_queue(added)
 
     def get_device_info(self, device_id: str) -> DeviceInfo:
         info = self.devices_info.get(device_id)
@@ -249,13 +239,12 @@ class DeviceQueueManager:
                 raise ValueError("info must be a dict or a DeviceInfo instance")
         update_fields.update(kwargs)
 
+        changed = device_id not in self.devices_info
         queue_reset_needed = False
-        collections_value_set = False
         for field, value in update_fields.items():
             if field not in device_info.__dataclass_fields__:
                 continue
             if field == "collections":
-                collections_value_set = True
                 normalized = self._normalize_collection_ids(value, allow_empty=True)
                 if normalized == []:
                     normalized = None
@@ -267,12 +256,17 @@ class DeviceQueueManager:
                 )
                 if previous_effective_collections != new_effective_collections:
                     queue_reset_needed = True
+                changed |= device_info.collections != normalized
                 device_info.collections = normalized
                 continue
+            if field in ("only_photo", "sequential_mode") and getattr(device_info, field) != value:
+                queue_reset_needed = True
+            changed |= getattr(device_info, field) != value
             setattr(device_info, field, value)
 
-        self.devices_info[device_id] = device_info
-        self._save_devices_info()
+        if changed:
+            self.devices_info[device_id] = device_info
+            self._save_devices_info()
 
-        if (queue_reset_needed and collections_value_set) or force_reset_queue:
+        if queue_reset_needed or force_reset_queue:
             self.reset_device_queue(device_id)

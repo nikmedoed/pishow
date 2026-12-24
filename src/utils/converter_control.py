@@ -1,4 +1,3 @@
-import errno
 import json
 import logging
 import os
@@ -6,9 +5,9 @@ import signal
 import time
 from datetime import datetime
 from importlib import import_module
-from threading import Lock, Thread
+from threading import Event, Lock, Thread
 from types import ModuleType
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from src.settings import (
     CONVERT_LOCK_FILE,
@@ -20,11 +19,11 @@ from src.utils.converter_queue import ConversionQueue
 logger = logging.getLogger("media converter")
 
 _PROCESS_LOCK = Lock()
+_RESTART = Event()
 _CONVERTER_THREAD: Optional[Thread] = None
 _CONVERTER_MODULE: Optional[ModuleType] = None
 
 if TYPE_CHECKING:  # pragma: no cover - typing helpers
-    from src.utils import converter as converter_module
     from src.utils.converter import Converter as ConverterType
 
 
@@ -54,19 +53,30 @@ def _read_lock_payload() -> Optional[dict]:
 
 
 def _pid_is_running(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    if os.name == "nt":
+        # os.kill(pid, 0) can terminate the target process on Windows.
+        import _winapi
+
+        try:
+            handle = _winapi.OpenProcess(_winapi.SYNCHRONIZE, False, pid)
+        except PermissionError:
+            return True
+        except OSError as exc:
+            if exc.winerror == 87:
+                return False
+            raise
+        try:
+            return _winapi.WaitForSingleObject(handle, 0) == _winapi.WAIT_TIMEOUT
+        finally:
+            _winapi.CloseHandle(handle)
     try:
         os.kill(pid, 0)
     except ProcessLookupError:
         return False
     except PermissionError:
         return True
-    except OSError as exc:
-        # Windows raises "invalid parameter" (WinError 87 / errno.EINVAL)
-        # when os.kill receives signal 0. Treat it as a non-running process so
-        # the stale lock can be cleared without crashing the admin dashboard.
-        if exc.errno == errno.EINVAL or getattr(exc, "winerror", None) == 87:
-            return False
-        raise
     else:
         return True
 
@@ -83,7 +93,7 @@ def _clean_stale_lock() -> None:
 def _active_pid() -> Optional[int]:
     payload = _read_lock_payload()
     if not payload:
-        if CONVERT_LOCK_FILE.exists():
+        if CONVERT_LOCK_FILE.exists() and time.time() - CONVERT_LOCK_FILE.stat().st_mtime > 30:
             _clean_stale_lock()
         return None
     pid = payload.get("pid")
@@ -93,7 +103,7 @@ def _active_pid() -> Optional[int]:
     return None
 
 
-def _write_lock_file() -> None:
+def _write_lock_file() -> bool:
     payload = {
         "pid": os.getpid(),
         "started": datetime.now().astimezone().isoformat(),
@@ -101,14 +111,10 @@ def _write_lock_file() -> None:
     try:
         with CONVERT_LOCK_FILE.open("x", encoding="utf-8") as handle:
             json.dump(payload, handle)
-    except FileExistsError:
-        try:
-            with CONVERT_LOCK_FILE.open("w", encoding="utf-8") as handle:
-                json.dump(payload, handle)
-        except OSError as exc:
-            logger.warning("Unable to refresh converter lock file: %s", exc)
+        return True
     except OSError as exc:
-        logger.warning("Unable to create converter lock file: %s", exc)
+        logger.warning("Unable to claim converter lock: %s", exc)
+        return False
 
 
 def _remove_lock_file() -> None:
@@ -118,18 +124,9 @@ def _remove_lock_file() -> None:
         logger.warning("Unable to remove converter lock file: %s", exc)
 
 
-def enqueue_new_files() -> int:
-    queue = ConversionQueue()
-    pending = len(queue.items)
-    if pending:
-        logger.debug("Pending files detected: %s", pending)
-    return pending
-
-
 def is_conversion_running() -> bool:
-    if _thread_is_running():
-        return True
-    return _active_pid() is not None
+    with _PROCESS_LOCK:
+        return _thread_is_running() or _active_pid() is not None
 
 
 def start_conversion(port: Optional[str] = None) -> str:
@@ -155,12 +152,19 @@ def start_conversion(port: Optional[str] = None) -> str:
             return "Nothing to convert"
 
         converter_module = _load_converter_module()
-        converter: ConverterType = converter_module.Converter(port or "8000")
+        converter: ConverterType = converter_module.Converter(port or "8000", queue=queue)
 
         def _run_converter() -> None:
             try:
-                _write_lock_file()
-                converter.run()
+                worker = converter
+                while True:
+                    worker.run()
+                    with _PROCESS_LOCK:
+                        if not _RESTART.is_set():
+                            break
+                        _RESTART.clear()
+                        converter_module.STOP_EVENT.clear()
+                    worker = converter_module.Converter(port or "8000")
             finally:
                 _remove_lock_file()
                 with _PROCESS_LOCK:
@@ -168,36 +172,56 @@ def start_conversion(port: Optional[str] = None) -> str:
                     _CONVERTER_THREAD = None
 
         thread = Thread(target=_run_converter, daemon=True)
-        thread.start()
+        if not _write_lock_file():
+            return "Could not acquire conversion lock."
+        _RESTART.clear()
+        converter_module.STOP_EVENT.clear()
+        state = get_state()
+        state.update(
+            {
+                "status": "scheduled",
+                "total": pending,
+                "processed": 0,
+                "remaining": pending,
+                "percent": 0.0,
+                "current": None,
+            }
+        )
+        update_state(state)
+        try:
+            thread.start()
+        except RuntimeError:
+            _remove_lock_file()
+            update_state({"status": "idle"})
+            raise
         global _CONVERTER_THREAD
         _CONVERTER_THREAD = thread
 
-    state = get_state()
-    state.update(
-        {
-            "status": "scheduled",
-            "total": pending,
-            "processed": 0,
-            "remaining": pending,
-            "percent": 0.0,
-            "current": None,
-        }
-    )
-    update_state(state)
     return f"Conversion started for {pending} files."
+
+
+def stop_local_conversion():
+    """Let the in-process worker close FFmpeg and restore Syncthing on shutdown."""
+    with _PROCESS_LOCK:
+        thread = _CONVERTER_THREAD
+        if thread is None:
+            return
+        _RESTART.clear()
+        _load_converter_module().STOP_EVENT.set()
+    thread.join(timeout=30)
+    if thread.is_alive():
+        logger.warning("Converter still stopping after 30 seconds")
 
 
 def request_restart() -> bool:
     with _PROCESS_LOCK:
-        thread = _CONVERTER_THREAD if _thread_is_running() else None
-
-    if thread is not None:
-        state = get_state()
-        state["status"] = "restarting"
-        update_state(state)
-        converter_module = _load_converter_module()
-        converter_module.STOP_EVENT.set()
-        return True
+        if _thread_is_running():
+            state = get_state()
+            state["status"] = "restarting"
+            update_state(state)
+            _RESTART.set()
+            _load_converter_module().STOP_EVENT.set()
+            return True
 
     signal_to_send = getattr(signal, "SIGUSR1", None) or signal.SIGTERM
     pid = _active_pid()

@@ -1,20 +1,25 @@
-import asyncio
-import importlib
 import logging
 import os
+import secrets
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
+from starlette.applications import Starlette
+from starlette.concurrency import run_in_threadpool
 from starlette.exceptions import HTTPException
 from starlette.middleware.sessions import SessionMiddleware
+from starlette.responses import JSONResponse
+from starlette.routing import Mount, Route
+from starlette.staticfiles import StaticFiles
 
+from src.routes import admin, old, settings
 from src.settings import MEDIA_DIR, MEDIA_PATH
+from src.utils.converter_control import stop_local_conversion
 from src.utils.converter_watchdog import ConversionWatchdog
-from src.utils.watchdg import media_observer
+from src.utils.watchdg import MediaObserver
 
 logging.basicConfig(
-    level=logging.DEBUG if os.getenv("DEBUG", False) else logging.INFO,
+    level=logging.DEBUG if os.getenv("DEBUG", "").lower() in {"1", "true", "yes", "on"} else logging.INFO,
     format="%(asctime)s - %(levelname)s - %(message)s",
 )
 
@@ -36,36 +41,36 @@ class OptionalDirectoryStaticFiles(StaticFiles):
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    # Startup: запускаем наблюдатель в отдельном потоке
-    media_observer.start()
+async def lifespan(app: Starlette):
+    media_observer = MediaObserver()
     conversion_watchdog = ConversionWatchdog()
-
-    async def kickoff_conversion() -> None:
-        await asyncio.sleep(0)
-        conversion_watchdog.start()
-
-    asyncio.create_task(kickoff_conversion())
-    yield
-    # Shutdown: останавливаем наблюдатель
-    media_observer.stop()
-    media_observer.join()
-    logging.info("Media observer stopped.")
-    conversion_watchdog.stop()
-
-
-app = FastAPI(lifespan=lifespan)
-app.add_middleware(SessionMiddleware, secret_key="your-secret-key")
-app.mount(MEDIA_PATH, OptionalDirectoryStaticFiles(directory=str(MEDIA_DIR), check_dir=False), name="media")
-app.mount("/static", StaticFiles(directory="src/static"), name="static")
-
-routes_path = os.path.join(os.path.dirname(__file__), "src", "routes")
-
-for file in os.listdir(routes_path):
+    media_observer.start()
     try:
-        module_name = os.path.splitext(file)[0]
-        imported_module = importlib.import_module(f"src.routes.{module_name}")
-        if hasattr(imported_module, "router"):
-            app.include_router(imported_module.router)
-    except Exception as e:
-        logging.warning(f"Skipped {file} :: {e}")
+        conversion_watchdog.start()
+        yield
+    finally:
+        media_observer.stop()
+        conversion_watchdog.stop()
+        await run_in_threadpool(media_observer.join)
+        await run_in_threadpool(conversion_watchdog.join)
+        await run_in_threadpool(stop_local_conversion)
+
+
+async def health(request):
+    return JSONResponse({"status": "ok"})
+
+
+app = Starlette(
+    lifespan=lifespan,
+    routes=[
+        Route("/health", health),
+        Mount(
+            MEDIA_PATH, OptionalDirectoryStaticFiles(directory=str(MEDIA_DIR), check_dir=False), name="media"
+        ),
+        Mount("/static", StaticFiles(directory=Path(__file__).parent / "src/static"), name="static"),
+        *old.routes,
+        *settings.routes,
+        *admin.routes,
+    ],
+)
+app.add_middleware(SessionMiddleware, secret_key=os.getenv("SESSION_SECRET") or secrets.token_urlsafe(32))

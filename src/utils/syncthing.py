@@ -5,7 +5,6 @@ from typing import Any, Dict, Optional
 
 import httpx
 
-
 logger = logging.getLogger("media converter")
 
 
@@ -78,12 +77,12 @@ class SyncthingPauseManager:
             logger.warning("Unable to load Syncthing folder config for %s", self.folder_id)
         return result
 
-    def _set_folder_paused(self, paused: bool) -> bool:
+    def _set_folder_paused(self, paused: bool, *, require_change: bool = False) -> bool:
         config = self._get_folder_config()
         if not config:
             return False
         if bool(config.get("paused")) == paused:
-            return True
+            return not require_change
         payload = deepcopy(config)
         payload["paused"] = paused
         if self._put(f"rest/config/folders/{self.folder_id}", json_body=payload):
@@ -109,7 +108,8 @@ class SyncthingPauseManager:
         if status is not None:
             was_paused = bool(status.get("paused"))
         if not was_paused:
-            should_resume = self.pause_folder()
+            # db/status can omit "paused". Only undo our own successful PUT.
+            should_resume = self._set_folder_paused(True, require_change=True)
         try:
             yield
         finally:

@@ -1,10 +1,10 @@
-import os
 import logging
+import os
 from pathlib import Path
 from typing import Optional
 
 from dotenv import load_dotenv
-from fastapi.templating import Jinja2Templates
+from starlette.templating import Jinja2Templates
 
 from src.device_manager import DeviceQueueManager
 from src.media import MediaDict
@@ -22,7 +22,7 @@ MEDIA_DIR_CONFIGURED = bool(_media_dir_env)
 
 UPLOADED_RAW_DIR = MEDIA_DIR / "uploaded_raw"
 UPLOADED_DIR = MEDIA_DIR / "uploaded"
-MEDIA_RETRY_INTERVAL_SECONDS = int(os.getenv("MEDIA_RETRY_INTERVAL_SECONDS", "5"))
+MEDIA_RETRY_INTERVAL_SECONDS = max(1, int(os.getenv("MEDIA_RETRY_INTERVAL_SECONDS", "5")))
 _media_unavailable_logged = False
 
 
@@ -49,7 +49,7 @@ def ensure_media_directories() -> bool:
 
 ensure_media_directories()
 
-STORAGE_DIR = Path(__file__).resolve().parent.parent / "storage"
+STORAGE_DIR = Path(os.getenv("PISHOW_STORAGE_DIR") or Path(__file__).resolve().parent.parent / "storage")
 STORAGE_DIR.mkdir(exist_ok=True)
 CONVERT_LOCK_FILE = STORAGE_DIR / "converter.lock"
 CONVERTER_THROTTLE_SECONDS = int(os.getenv("CONVERTER_THROTTLE_SECONDS", "30"))

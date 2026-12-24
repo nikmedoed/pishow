@@ -44,7 +44,7 @@ support.
   New media files can be uploaded (via the admin panel or directly to the designated folder) and are automatically
   converted—images are compressed and resized (up to 3840×2160 at ~60% quality) and videos re-encoded to MP4—using
   FFmpeg and supporting libraries.  
-  *Dependencies: ffmpeg, pillow-heif, httpx (installed via requirements.txt).*
+  *Install FFmpeg separately. The Python dependencies include pillow-heif.*
 
 ---
 
@@ -119,74 +119,113 @@ git clone https://github.com/nikmedoed/pishow.git
 cd pishow
 ```
 
-### 2. Set Up Dependencies
+### 2. Set up dependencies
+
+Use Python 3.10+ (tested on 3.13 Linux ARM64 and 3.14 Windows), uv, FFmpeg,
+ffprobe and libmediainfo. Run from the checkout root.
 
 ```sh
-python3 -m venv venv
-source venv/bin/activate
-pip install -r requirements.txt
+uv sync --locked
+cp example.env .env
+chmod 600 .env
 ```
 
-### 3. Configure the Media Directory
+Set MEDIA_DIR in .env to the existing library on the mounted disk. Keep storage/
+on a local writable filesystem outside the synced gallery. The server retries
+when the configured directory is missing. Use a subdirectory of the mount so
+an empty mount point cannot be mistaken for the real gallery. Keep the app on
+a trusted LAN. The admin interface has no authentication.
 
-Edit the `.env` file to specify the path to your media folder:
+```sh
+.venv/bin/python run.py
+```
+
+Open port 8000 for development. The Starlette slideshow lives at /, settings at /go
+and administration at /admin. GET /health checks HTTP readiness without
+registering a device or advancing playback. It stays healthy without a disk.
+
+### Syncthing and conversion
+
+When the library is inside a Syncthing folder, configure SYNCTHING_AUTO_PAUSE=true,
+SYNCTHING_API_URL, SYNCTHING_FOLDER_ID and SYNCTHING_API_KEY in the private .env.
+Pishow uses HTTPX to talk to Syncthing during conversion. It resumes the folder
+only if it successfully requested a change from running to paused. Keep the
+service running until conversion finishes when possible. A hard shutdown can
+interrupt the resume request.
+
+The converter publishes completed files via a temporary file in the destination
+directory. Name collisions get a numeric suffix. Failed originals remain in
+`uploaded_raw` with a `.pishow-error.txt` report appended to the full filename.
+A failed path is skipped for the rest of the current run and retried on a later run.
+
+### Device queue storage
+
+Keep one server worker. Each queue file starts with the original pickle list.
+For snapshots of at least 256 items, each advance appends an 8-byte record
+containing the remaining length and its bitwise complement. Reordering or
+finishing the queue replaces the snapshot. Recovery ignores an incomplete
+tail and rewrites the snapshot on the next save. Older releases can read the
+list but ignore the records, so a downgrade may repeat slides from that cycle.
+
+### 3. Linux systemd service
+
+For a new production checkout use a dedicated service account and a separate
+venv. Replace the example paths and user below. Keep one worker to avoid
+multiple observers and competing queues.
+
+```sh
+uv venv venv --python 3.13
+uv pip install --python venv/bin/python -r requirements.txt
+```
+
+Example /etc/systemd/system/pishow.service
 
 ```ini
-MEDIA_DIR = /path/to/gallery
+[Unit]
+Description=Pishow Slideshow
+After=network.target
+
+[Service]
+User=youruser
+WorkingDirectory=/home/youruser/pishow
+ExecStart=/home/youruser/pishow/venv/bin/uvicorn main:app --host 0.0.0.0 --port 7777 --loop uvloop --http httptools --no-access-log
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
 ```
 
-### 4. Run the Application
+Run `sudo systemctl daemon-reload` and `sudo systemctl enable --now pishow.service`.
+The app reads .env itself. Keep SSH private keys in the workstation SSH agent
+or ~/.ssh and the Syncthing API key only in the server .env (mode 600).
+
+### Updating the board
+
+Use Git Bash on Windows or Bash on Linux. Configure the local Git remote
+`srv` as `ssh://user@host/absolute/path/to/pishow` using the service account.
+Verify the host key before first use. The board needs uv, tar, flock, curl,
+Git, a clean main checkout and passwordless permission for only
+`systemctl restart pishow.service`. The default health port is 7777.
+Set PISHOW_PORT in the remote shell for another port.
 
 ```sh
-python run.py
+bash deploy.sh --check
+# After committing the tested changes on main
+bash deploy.sh --apply
 ```
 
-By default, the server runs on `http://0.0.0.0:8000`. Open this URL in your browser on your device.
+Check mode copies application sources, tests and dependency files to a
+temporary directory on the board, installs locked wheels and runs pytest.
+It leaves the running app and its environment alone. Apply pushes the commit
+to a candidate ref on srv, repeats checks from that commit, requires a fast-forward
+and checks the converter lock before updating the checkout and venv in place.
+It restarts systemd and probes /health. No push to origin is required.
+Avoid concurrent uploads or conversions during deployment.
 
-### 5. Deploy as a Systemd Service
-
-To run Pishow automatically on startup:
-
-1. Create a systemd service file:
-   ```sh
-   sudo nano /etc/systemd/system/pishow.service
-   ```
-
-2. Add the following content:
-   ```ini
-   [Unit]
-   Description=Pishow Slideshow
-   After=network.target
-
-   [Service]
-   User=youruser
-   WorkingDirectory=/home/youruser/pishow
-   ExecStart=/home/youruser/pishow/venv/bin/uvicorn run:app --host 0.0.0.0 --port 8000 --reload=false
-   Restart=always
-   EnvironmentFile=/home/youruser/pishow/.env
-
-   [Install]
-   WantedBy=multi-user.target
-   ```
-
-3. Enable and start the service:
-   ```sh
-   sudo systemctl daemon-reload
-   sudo systemctl enable pishow.service
-   sudo systemctl start pishow.service
-   ```
-
----
-
-## Update Script
-
-Pishow includes an update script to simplify the update process. Simply run:
-
-```sh
-./update.sh
-```
-
-This script will pull the latest changes from the repository and restart the service if necessary.
+There is no automatic rollback. If an update fails after merge, inspect
+`journalctl -u pishow.service -n 80` locally on the board. Revert the affected
+commit(s) on local main and deploy the resulting forward commit. Keep a backup
+of .env and storage/ before migrations. Never remove the gallery to repair code.
 
 ---
 
@@ -206,7 +245,9 @@ you’d like to implement a modern mode with advanced features, feel free to for
 ## Acknowledgements
 
 Pishow leverages [iphone-inline-video](https://github.com/fregante/iphone-inline-video) for improved video support on
-older iOS devices. Many thanks to fregante and all contributors!
+iPads and iPhones running iOS below 10. The server selects this script by user agent.
+It supports inline playback and autoplay where native video is limited. Ordinary links
+and timed HTML refresh work even when scripts are disabled. Many thanks to fregante and all contributors!
 
 ---
 

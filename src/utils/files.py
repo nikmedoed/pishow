@@ -3,7 +3,7 @@ import logging
 import os
 import subprocess
 from pathlib import Path
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from src.settings import VIDEO_BACKGROUND_SUFFIX
 
@@ -54,7 +54,7 @@ def get_video_capture_date(input_path: Path) -> Optional[datetime.datetime]:
             "-of", "default=noprint_wrappers=1:nokey=1",
             str(input_path)
         ]
-        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, check=True)
+        result = subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30, check=True)
         creation_time = result.stdout.strip()
         if creation_time:
             # If the creation_time string ends with 'Z', it indicates UTC.
