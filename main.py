@@ -1,7 +1,8 @@
+import asyncio
 import logging
 import os
 import secrets
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, suppress
 from pathlib import Path
 
 from starlette.applications import Starlette
@@ -12,7 +13,7 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from src.routes import admin, old, settings
+from src.routes import admin, music, old, settings
 from src.settings import MEDIA_DIR, MEDIA_PATH
 from src.utils.converter_control import stop_local_conversion
 from src.utils.converter_watchdog import ConversionWatchdog
@@ -45,10 +46,14 @@ async def lifespan(app: Starlette):
     media_observer = MediaObserver()
     conversion_watchdog = ConversionWatchdog()
     media_observer.start()
+    listener_watchdog = asyncio.create_task(music.watch_listeners())
     try:
         conversion_watchdog.start()
         yield
     finally:
+        listener_watchdog.cancel()
+        with suppress(asyncio.CancelledError):
+            await listener_watchdog
         media_observer.stop()
         conversion_watchdog.stop()
         await run_in_threadpool(media_observer.join)
@@ -69,6 +74,7 @@ app = Starlette(
         ),
         Mount("/static", StaticFiles(directory=Path(__file__).parent / "src/static"), name="static"),
         *old.routes,
+        *music.routes,
         *settings.routes,
         *admin.routes,
     ],

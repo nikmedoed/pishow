@@ -677,3 +677,84 @@ input[type="text"] {
 .settings-row .checkbox-group label {
     white-space: nowrap;
 }
+
+.playback-settings {
+    min-width: 0;
+    margin: 0 0 1.5rem;
+    padding: .85rem 1rem 1rem;
+    border: 1px solid #d9e2ea;
+    border-radius: .65rem;
+    background: #f5f8fa;
+}
+
+.playback-settings legend {
+    padding: 0 .4rem;
+    font-weight: 700;
+}
+
+.playback-options {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-start;
+    gap: .8rem 2rem;
+}
+
+.playback-options .playback-option {
+    display: flex;
+    align-items: center;
+    gap: .55rem;
+    margin: 0;
+    min-height: 1.5rem;
+    cursor: pointer;
+}
+
+.playback-options input {
+    flex: none;
+    margin: 0;
+}
+
+.playback-options input:disabled + span {
+    color: #626e78;
+}
+
+#playback-description {
+    display: block;
+    margin-top: .3rem;
+    color: #4c5965;
+}
+
+.playback-switch {
+    appearance: none;
+    width: 2.5rem;
+    height: 1.4rem;
+    border: 1px solid #687784;
+    border-radius: 1rem;
+    background: #687784;
+    position: relative;
+    cursor: pointer;
+}
+
+.playback-switch::before {
+    content: "";
+    position: absolute;
+    top: .15rem;
+    left: .16rem;
+    width: 1rem;
+    height: 1rem;
+    border-radius: 50%;
+    background: white;
+}
+
+.playback-switch:checked {
+    background: #226645;
+    border-color: #226645;
+}
+
+.playback-switch:checked::before {
+    left: 1.2rem;
+}
+
+.playback-switch:disabled {
+    opacity: .55;
+    cursor: default;
+}

@@ -51,6 +51,22 @@ async def get_media_page(request: Request):
         include_inline_video = is_outdated_ios(request.headers.get("user-agent", ""))
         file_name = media.file
 
+    modern = device_info.modern_mode and not is_outdated_ios(request.headers.get("user-agent", ""))
+    if request.url.path == "/slide" or (modern and "legacy" not in request.query_params):
+        slide = {
+            "modern": modern, "music": device_info.mpd_music,
+            "url": content, "seconds": refresh_time, "video": is_video,
+            "background": str(background_file_url), "dynamic": device_info.video_background,
+            "sound": device_info.video_sound, "counter": counters_text,
+            "name": str(file_name) if device_info.show_names else None,
+        }
+        if request.url.path == "/slide":
+            return JSONResponse(slide, headers={"Cache-Control": "no-store"})
+        response = templates.TemplateResponse(request, "modern.jinja2", {"slide": slide})
+        response.headers["Cache-Control"] = "no-store"
+        response.set_cookie("device_id", device_id, max_age=31536000, httponly=True)
+        return response
+
     response = templates.TemplateResponse(
         request,
         "index.jinja2",
@@ -80,6 +96,7 @@ async def next_file(request):
 
 routes = [
     Route("/", get_media_page),
+    Route("/slide", get_media_page),
     Route("/pause", pause, methods=["POST"]),
     Route("/next", next_file, methods=["POST"]),
 ]

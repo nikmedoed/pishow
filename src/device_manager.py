@@ -14,7 +14,8 @@ from src.utils.storage import save_pickle
 
 SETTINGS_LIST = {
     'only_photo': 'Photo only mode',
-    # 'modern_mode': 'Modern Mode',
+    'modern_mode': 'Seamless slideshow',
+    'mpd_music': 'Background music',
     'sequential_mode': 'Sequential mode',
     'show_counters': 'Show counters',
     'show_names': 'Show file names',
@@ -27,6 +28,7 @@ class DeviceInfo:
     photo_time: int = 15
     only_photo: bool = False
     modern_mode: bool = False
+    mpd_music: bool = False
     sequential_mode: bool = False
     show_counters: bool = False
     video_background: bool = False

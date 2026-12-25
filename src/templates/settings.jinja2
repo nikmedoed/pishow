@@ -4,7 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Device Settings</title>
-    <link href="/static/settings.css" rel="stylesheet"/>
+    <link href="/static/settings.css?v=4" rel="stylesheet"/>
 </head>
 <body>
 <div class="container">
@@ -15,6 +15,26 @@
     </div>
     {% from "components/collections.jinja2" import render_collections %}
     <form method="post" action="{{ form_action }}">
+        <fieldset class="playback-settings">
+            <legend>Playback mode</legend>
+            <div class="playback-options">
+                <div>
+                    <label class="playback-option">
+                        <input class="playback-switch" type="checkbox" role="switch"
+                               name="modern_mode" aria-describedby="playback-description" disabled
+                               {% if settings.modern_mode %}checked{% endif %}>
+                        <span>JavaScript (seamless slideshow)</span>
+                    </label>
+                    <small id="playback-description">Smooth transitions and optional background music.</small>
+                </div>
+                <label class="playback-option">
+                    <input type="checkbox" name="mpd_music" disabled
+                           {% if settings.mpd_music %}checked{% endif %}>
+                    <span>Music (MPD stream)</span>
+                </label>
+            </div>
+        </fieldset>
+
         <label for="device_name">Device Name:</label>
         <input type="text" id="device_name" name="name" value="{{ settings.name }}" placeholder="Enter device name">
 
@@ -23,7 +43,7 @@
 
         <div class="settings-row">
             <div class="checkbox-group">
-                {% for name, label in settings_checks.items() %}
+                {% for name, label in settings_checks.items() if name not in ("modern_mode", "mpd_music") %}
                     <label>
                         <input type="checkbox" name="{{ name }}"
                                {% if settings[name] %}checked{% endif %}>
@@ -96,6 +116,21 @@
             <button type="submit" class="btn">Save Settings</button>
         </div>
     </form>
+    <script type="module">
+        (function () {
+            var transitions = document.querySelector('[name="modern_mode"]');
+            var music = document.querySelector('[name="mpd_music"]');
+            if (typeof fetch !== "function" || typeof AbortSignal === "undefined" ||
+                typeof AbortSignal.timeout !== "function") return;
+            transitions.disabled = false;
+            function updateMusic() {
+                music.disabled = !transitions.checked;
+                if (music.disabled) music.checked = false;
+            }
+            transitions.onchange = updateMusic;
+            updateMusic();
+        }());
+    </script>
     <a href="/admin" class="admin-link">Admin panel</a>
 </div>
 </body>

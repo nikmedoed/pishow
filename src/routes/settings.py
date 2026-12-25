@@ -23,8 +23,9 @@ def save_settings(device_id, form, *, quick=False):
         raise HTTPException(422, "Invalid photo_time") from None
     flags = {
         key: str(form.get(key, "")).lower() in {"on", "true", "1", "yes"}
-        for key in (*SETTINGS_LIST, "modern_mode")
+        for key in SETTINGS_LIST
     }
+    flags["mpd_music"] = flags["modern_mode"] and flags["mpd_music"]
     collections = [required(form, "collection")] if quick else form.getlist("collections")
     device_queue_manager.update_device_info(
         device_id,
