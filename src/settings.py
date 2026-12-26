@@ -23,6 +23,7 @@ MEDIA_DIR_CONFIGURED = bool(_media_dir_env)
 UPLOADED_RAW_DIR = MEDIA_DIR / "uploaded_raw"
 UPLOADED_DIR = MEDIA_DIR / "uploaded"
 MEDIA_RETRY_INTERVAL_SECONDS = max(1, int(os.getenv("MEDIA_RETRY_INTERVAL_SECONDS", "5")))
+MEDIA_POLL_INTERVAL_SECONDS = max(0, int(os.getenv("MEDIA_POLL_INTERVAL_SECONDS", "0")))
 _media_unavailable_logged = False
 
 

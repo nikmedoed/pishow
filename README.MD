@@ -6,7 +6,28 @@
 
 Turn an old TV or tablet into a photo and video frame. Pishow runs on a computer in your home network and shows media from a folder you choose. The classic slideshow advances automatically with JavaScript disabled. It has been used on an iPad 2 with iOS 9.3.5 and an LG TV with webOS 3.0.
 
-## Get started
+## Quick start from a release
+
+1. Install and start [Docker Desktop](https://www.docker.com/products/docker-desktop/) on Windows or macOS. On Linux PCs and boards such as a Raspberry Pi with a **64-bit OS**, use [Docker Engine with Compose 2.24+](https://docs.docker.com/compose/install/).
+2. Download `PiShow-server.zip` from [GitHub Releases](https://github.com/nikmedoed/pishow/releases) and extract it. Put a few photos and videos in the included `gallery` folder.
+3. On Windows, double-click **Start PiShow.cmd**. On Linux or macOS, open a terminal in the extracted `PiShow` folder and run:
+
+   ```sh
+   docker compose up -d --wait
+   ```
+
+4. Open [the admin page](http://localhost:7777/admin) on the same computer. On your TV or tablet, visit `http://COMPUTER_IP:7777/` in the browser. The Windows launcher prints the local address. You can also [install the LG webOS app](webos/README.md).
+
+Keep the server on a trusted home network. Its admin page has no password. If the address opens on the computer but fails on the TV, check that both devices are on the same network and that your firewall allows TCP port 7777 on the private network.
+
+- To update, wait for conversions to finish, replace `compose.yaml` in the same folder with the file from the new release, then repeat step 3. Keep `gallery` and the Docker volume `pishow_state`, which holds settings and queues. To stop the server, run `docker compose stop`.
+- To use an existing local folder or a different port, create a `.env` next to `compose.yaml` with `PISHOW_GALLERY=/path/to/photos` or `PISHOW_PORT=8001`. On Windows use a path like `D:/Photos`. On Linux the container runs as UID/GID 1000 and needs write access to the gallery for uploads and conversion.
+- The Windows launcher checks for changes to the gallery every five seconds so files copied from Windows appear in the slideshow. If you run Compose directly on Docker Desktop and new files do not appear, set `PISHOW_MEDIA_POLL_INTERVAL_SECONDS=5` in `.env` and run Compose again.
+- Put optional server settings in `pishow.env`. To connect to external Syncthing or MPD, use an address reachable from the container. For host services, use the host's LAN address or, on Docker Desktop, `host.docker.internal`. Local MPD process inspection requires the native setup below.
+
+The release workflow checks and builds the server on x86-64 and ARM64 and builds the TV IPK. Pushing a version tag such as `vX.Y.Z` publishes the server image to GitHub Container Registry and attaches the ZIP and IPK to the GitHub release. For the first release, set the GHCR package visibility to **Public** so Docker can download it without signing in.
+
+## Install from source
 
 1. Install Python 3.10 or newer, uv, FFmpeg (including ffprobe), and the MediaInfo library (libmediainfo on Linux).
 2. Clone the repository and install the locked dependencies:

@@ -1,0 +1,128 @@
+name: Distribution
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    strategy:
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            poll_interval: 0
+          - runner: ubuntu-24.04-arm
+            poll_interval: 5
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - uses: astral-sh/setup-uv@v6
+      - run: |
+          sudo apt-get update
+          sudo apt-get install -y ffmpeg libmediainfo0v5
+          uv sync --locked
+          .venv/bin/python -m compileall -q main.py run.py src
+          .venv/bin/ruff check main.py run.py src tests
+          .venv/bin/python -m pytest -q
+      - name: Test container with an isolated gallery
+        env:
+          PISHOW_MEDIA_POLL_INTERVAL_SECONDS: ${{ matrix.poll_interval }}
+        run: |
+          docker build -t pishow:test .
+          cd "$(mktemp -d)"
+          cp "$GITHUB_WORKSPACE/packaging/compose.yaml" .
+          mkdir gallery
+          chmod 777 gallery
+          "$GITHUB_WORKSPACE/.venv/bin/python" -c 'from PIL import Image; Image.new("RGB", (64, 64)).save("gallery/sample.jpg")'
+          export PISHOW_IMAGE=pishow:test PISHOW_BIND_ADDRESS=127.0.0.1
+          trap 'docker compose logs; docker compose down -v' EXIT
+          docker compose up -d --wait --wait-timeout 60
+          curl --fail --silent --show-error http://127.0.0.1:7777/health
+          for page in / /go /admin; do
+            curl --fail --silent --show-error "http://127.0.0.1:7777$page" >/dev/null
+          done
+          curl --fail --silent --show-error http://127.0.0.1:7777/media/sample.jpg | cmp gallery/sample.jpg
+          test -d gallery/uploaded_raw
+          docker compose exec -T pishow sh -ec 'test -w /state; ffmpeg -version; ffprobe -version'
+          docker compose exec -T pishow python -c 'from pymediainfo import MediaInfo; assert MediaInfo.can_parse()'
+          cp gallery/sample.jpg gallery/added.jpg
+          for _ in {1..15}; do
+            curl --fail --silent --show-error http://127.0.0.1:7777/admin -o admin.html
+            if grep -q 'Total media: 2' admin.html; then break; fi
+            sleep 1
+          done
+          grep -q 'Total media: 2' admin.html
+  webos:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: |
+          npm.cmd install --prefix "$env:LOCALAPPDATA/pishow-webos-cli" @webos-tools/cli@3.2.6
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node --check webos/player.js
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./update-webos.ps1 -BuildOnly
+      - uses: actions/upload-artifact@v4
+        with:
+          name: pishow-webos
+          path: dist/webos/*.ipk
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: [server, webos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate release tag
+        run: |
+          [[ "$GITHUB_REF_NAME" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
+      - uses: actions/download-artifact@v4
+        with:
+          name: pishow-webos
+          path: dist
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish multi-platform image
+        run: |
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          docker buildx build --platform linux/amd64,linux/arm64 \
+            --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+            --tag "$image:$GITHUB_REF_NAME" --tag "$image:latest" --push .
+      - name: Assemble and publish release files
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          mkdir -p dist/PiShow/gallery
+          sed 's/$/\r/' 'packaging/Start PiShow.cmd' > 'dist/PiShow/Start PiShow.cmd'
+          cp packaging/START-HERE.txt dist/PiShow/
+          image="ghcr.io/${GITHUB_REPOSITORY,,}:$GITHUB_REF_NAME"
+          sed "s|ghcr.io/nikmedoed/pishow:latest|$image|" packaging/compose.yaml > dist/PiShow/compose.yaml
+          cd dist
+          zip -r PiShow-server.zip PiShow
+          if gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" PiShow-server.zip ./*.ipk --clobber
+          else
+            gh release create "$GITHUB_REF_NAME" PiShow-server.zip ./*.ipk --verify-tag --generate-notes
+          fi

@@ -4,7 +4,14 @@
 
 The TV app plays photos and videos from a Pishow server on your local network. It has been tested on an LG TV with webOS 3.0. Start the server before connecting the TV.
 
-## Install from Windows
+## Install the ready-made IPK
+
+1. Download the PiShow `.ipk` from [GitHub Releases](https://github.com/nikmedoed/pishow/releases). Install [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases/latest) on a computer on the same network as the TV.
+2. On the TV, install **Developer Mode** from the LG store and sign in with an LG Developer account. Enable **Dev Mode Status**, restart the TV, reopen Developer Mode and enable **Key Server**. [LG Developer Mode guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
+3. Add the TV in webOS Dev Manager using the IP address and passphrase shown in Developer Mode. In the TV's app list, choose **Install**, select the downloaded IPK and open **PiShow** on the TV.
+4. Enter the server computer's local IP address. The default port is **7777** for the Docker package and **8000** when running `run.py` directly.
+
+## Build and install from source on Windows
 
 1. Install **Developer Mode** on the TV and sign in with your LG Developer account. Turn on **Dev Mode Status**, restart the TV, then reopen Developer Mode and turn on **Key Server**. Note the TV's IP address and passphrase. [LG Developer Mode guide](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
 2. Install Node.js with npm. From the Pishow checkout in PowerShell, run the following commands with the TV's IP address in place of `TV_IP`. Enter the passphrase shown on the TV when prompted.
@@ -16,7 +23,7 @@ The TV app plays photos and videos from a Pishow server on your local network. I
    .\update-webos.ps1
    ```
 
-Run `.\update-webos.ps1` again to update the app. Use `-Device NAME` to select another configured TV, `-NoLaunch` to install without opening the app, or `-BuildOnly` to create an IPK without a TV connection. The package is written to `dist/webos/com.pishow.tv_0.3.0_all.ipk`.
+Run `.\update-webos.ps1` again to update the app. Use `-Device NAME` to select another configured TV, `-NoLaunch` to install without opening the app, or `-BuildOnly` to create an IPK without a TV connection. The package is written to `dist/webos/` with the version from `appinfo.json` in the filename.
 
 ## Connect and watch
 
@@ -35,7 +42,14 @@ Extend the Developer Mode session before it expires. LG removes apps installed t
 
 Это клиент PiShow для телевизоров LG. Сервер PiShow находится в сети пользователя и управляет очередью слайдов. Телевизор загружает фотографии и видео напрямую, а для фоновой музыки подключается к потоку MPD.
 
-## Установка через Developer Mode
+## Установка готового IPK
+
+1. Скачайте файл PiShow с расширением `.ipk` со страницы [релизов GitHub](https://github.com/nikmedoed/pishow/releases). Установите [webOS Dev Manager](https://github.com/webosbrew/dev-manager-desktop/releases/latest) на компьютер в той же сети, что и телевизор.
+2. На телевизоре установите из магазина LG приложение **Developer Mode** и войдите с аккаунтом LG Developer. Включите **Dev Mode Status**, перезагрузите телевизор, снова откройте Developer Mode и включите **Key Server**. [Инструкция LG](https://webostv.developer.lge.com/develop/getting-started/developer-mode-app)
+3. В webOS Dev Manager добавьте телевизор по IP-адресу и Passphrase с экрана Developer Mode. В списке приложений нажмите **Install**, выберите скачанный IPK и откройте **PiShow** на телевизоре.
+4. Введите локальный IP компьютера с сервером. Порт по умолчанию — **7777** для Docker и **8000** при запуске через `run.py`.
+
+## Сборка и установка из исходников через Developer Mode
 
 Инструкция рассчитана на Windows и телевизор с webOS 3.0. Клиент проверен на одном таком телевизоре. Понадобятся Node.js с npm, компьютер и телевизор в одной сети и работающий сервер PiShow с маршрутами `/tv/slide` и `/tv/music`. Для музыки также нужен настроенный HTTP-поток MPD, доступный телевизору.
 
@@ -65,7 +79,7 @@ Extend the Developer Mode session before it expires. LG removes apps installed t
    .\update-webos.ps1
    ```
 
-Команда использует устройство с именем `lg`. Для другого имени передайте `-Device имя`. Параметр `-NoLaunch` устанавливает приложение без запуска, а `-BuildOnly` только собирает пакет. Сборка сохраняется в `dist/webos/com.pishow.tv_0.3.0_all.ipk`. Для обновления снова запустите скрипт из корня проекта. Ключи и настройки устройства CLI хранит вне репозитория.
+Команда использует устройство с именем `lg`. Для другого имени передайте `-Device имя`. Параметр `-NoLaunch` устанавливает приложение без запуска, а `-BuildOnly` только собирает пакет. Сборка сохраняется в `dist/webos/`, версия из `appinfo.json` входит в имя файла. Для обновления снова запустите скрипт из корня проекта. Ключи и настройки устройства CLI хранит вне репозитория.
 
 ## Использование
 
@@ -90,7 +104,7 @@ Extend the Developer Mode session before it expires. LG removes apps installed t
 ### До подачи
 
 - Подтвердить в LG Seller Lounge, доступны ли новые публикации для **webOS 3.0**, нужной модели и страны. Целевые версии выбираются при подаче, но доступность webOS 3.0 пока не проверена. [Ответ LG о выборе версий](https://forum.webostv.developer.lge.com/t/app-runs-on-a-specified-webos-version/3222)
-- Сделать понятный первый запуск для другого пользователя. Сейчас в клиенте по умолчанию указан адрес частного сервера. Пользователю нужно ввести адрес своего PiShow и понять, удалось ли подключиться.
+- Проверить первый запуск на телевизоре с чистыми настройками. Клиент сразу открывает форму подключения, где пользователь вводит адрес своего PiShow.
 - Проверить на телевизоре управление пультом, длительный показ, музыку, видео, восстановление после пропадания сети и поведение при недоступном сервере или MPD.
 - Уточнить у LG, как проверяющие смогут испытать приложение с отдельным сервером в локальной сети. Подготовить доступный им тестовый сценарий и данные в соответствии с ответом LG.
 - Проверить текущие требования к карточке, размерам изображений, документам и конфиденциальности. Подготовить описание, скриншоты, иконки и сценарий использования.

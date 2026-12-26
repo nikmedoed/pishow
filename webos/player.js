@@ -42,7 +42,7 @@
         }
         setHostMode(useDomain);
     };
-    var server = localStorage.server || "http://192.168.1.28:7777";
+    var server = localStorage.server || "";
     if (!localStorage.device) {
         var bytes = new Uint8Array(16);
         if (window.crypto && window.crypto.getRandomValues) {
@@ -615,20 +615,21 @@
     function address() {
         connectionAttempt++;
         var url = document.createElement("a");
-        url.href = server;
+        if (server) url.href = server;
+        else status.textContent = "";
         var parts = url.hostname.split(".");
-        var useDomain = !ipv4Pattern.test(url.hostname);
+        var useDomain = !!server && !ipv4Pattern.test(url.hostname);
         var savedPort = /:(\d+)$/.exec(server);
         protocol.textContent = url.protocol === "https:" ? "HTTPS" : "HTTP";
         for (var i = 0; i < fields.length; i++) {
-            fields[i].value = !useDomain && (i < 3 || localStorage.server) ? parts[i] : "";
+            fields[i].value = server && !useDomain ? parts[i] : "";
         }
         domain.value = useDomain ? url.hostname + (savedPort ? savedPort[0] : "") : "";
         portField.value = savedPort && savedPort[1] !== "7777" ? savedPort[1] : "";
         setHostMode(useDomain);
         form.hidden = false;
         document.getElementById("cancel").hidden = !localStorage.confirmedServer;
-        (useDomain ? domain : fields[3]).focus();
+        (useDomain ? domain : fields[server ? 3 : 0]).focus();
     }
 
     function discover() {
@@ -664,6 +665,7 @@
         invalid.textContent = tvText("PiShow не найден. Укажите адрес сервера.");
     }
 
-    if (localStorage.confirmedServer === server) next();
+    if (!server) address();
+    else if (localStorage.confirmedServer === server) next();
     else discover();
 }());

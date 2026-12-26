@@ -1,0 +1,45 @@
+PiShow
+
+1. Install and start Docker Desktop on Windows or macOS. On 64-bit Linux
+   (including Raspberry Pi OS), use Docker Engine with Compose 2.24 or newer.
+2. Extract the whole archive. Put some photos and videos in the gallery folder.
+3. On Windows, double-click Start PiShow.cmd. On Linux or macOS, open a terminal
+   in this folder and run:
+
+       docker compose up -d --wait
+
+4. On this computer, open http://localhost:7777/admin to upload and manage
+   media. On the TV or tablet, open http://COMPUTER_IP:7777/ with the IP of
+   this computer. The Windows launcher also prints the local address.
+
+Keep PiShow on your trusted home network. The admin page has no password.
+Keep the computer on while watching.
+
+To stop: docker compose stop
+To update: wait for conversions to finish, then replace compose.yaml with
+the file from the new release in this same folder and repeat step 3.
+Keep the gallery folder and the Docker volume pishow_state.
+
+Русский
+
+1. Установите и запустите Docker Desktop на Windows или macOS. На 64-битном
+   Linux (включая Raspberry Pi OS) нужен Docker Engine с Compose 2.24 или новее.
+2. Распакуйте архив целиком и положите фото и видео в папку gallery.
+3. На Windows откройте Start PiShow.cmd двойным щелчком. На Linux или macOS
+   откройте терминал в этой папке и выполните:
+
+       docker compose up -d --wait
+
+4. На этом компьютере откройте http://localhost:7777/admin для загрузки
+   и управления файлами. На телевизоре или планшете откройте
+   http://IP_КОМПЬЮТЕРА:7777/ в браузере. В Windows адрес также покажет скрипт.
+
+Используйте PiShow в доверенной домашней сети. У админки нет пароля.
+Оставьте компьютер включённым на время показа.
+
+Остановка — docker compose stop
+Обновление — дождитесь окончания обработки файлов, замените compose.yaml
+файлом из нового выпуска в этой же папке и повторите шаг 3.
+Сохраните папку gallery и Docker-том pishow_state.
+
+https://github.com/nikmedoed/pishow

@@ -1,0 +1,21 @@
+name: pishow
+services:
+  pishow:
+    image: "${PISHOW_IMAGE:-ghcr.io/nikmedoed/pishow:latest}"
+    restart: unless-stopped
+    ports:
+      - "${PISHOW_BIND_ADDRESS:-0.0.0.0}:${PISHOW_PORT:-7777}:8000"
+    environment:
+      MEDIA_POLL_INTERVAL_SECONDS: "${PISHOW_MEDIA_POLL_INTERVAL_SECONDS:-0}"
+    env_file:
+      - path: ./pishow.env
+        required: false
+    volumes:
+      - type: bind
+        source: "${PISHOW_GALLERY:-./gallery}"
+        target: /gallery
+        bind:
+          create_host_path: false
+      - state:/state
+volumes:
+  state:

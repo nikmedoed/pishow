@@ -6,9 +6,11 @@ from threading import Event, Thread
 
 from watchdog.events import FileSystemEventHandler
 from watchdog.observers import Observer
+from watchdog.observers.polling import PollingObserver
 
 from src.settings import (
     MEDIA_DIR,
+    MEDIA_POLL_INTERVAL_SECONDS,
     MEDIA_RETRY_INTERVAL_SECONDS,
     UPLOADED_RAW_DIR,
     VIDEO_BACKGROUND_SUFFIX,
@@ -73,7 +75,12 @@ class DirectoryWatch(ABC):
 
     def _observe(self):
         original = self.directory.stat()
-        observer = Observer()
+        # Host-side changes on Docker Desktop bind mounts may not emit events.
+        observer = (
+            PollingObserver(timeout=MEDIA_POLL_INTERVAL_SECONDS)
+            if MEDIA_POLL_INTERVAL_SECONDS
+            else Observer()
+        )
         try:
             observer.schedule(self.handler, str(self.directory), recursive=True)
             observer.start()
