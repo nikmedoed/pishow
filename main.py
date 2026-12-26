@@ -13,7 +13,8 @@ from starlette.responses import JSONResponse
 from starlette.routing import Mount, Route
 from starlette.staticfiles import StaticFiles
 
-from src.routes import admin, music, old, settings
+from src.routes import admin, music, old, settings, tv
+from src.routes.silent_video import SilentVideo
 from src.settings import MEDIA_DIR, MEDIA_PATH
 from src.utils.converter_control import stop_local_conversion
 from src.utils.converter_watchdog import ConversionWatchdog
@@ -65,10 +66,18 @@ async def health(request):
     return JSONResponse({"status": "ok"})
 
 
+class SilentFiles(OptionalDirectoryStaticFiles):
+    def file_response(self, full_path, stat_result, scope, status_code=200):
+        return SilentVideo(full_path, stat_result=stat_result, media_type="video/mp4",
+                           headers={"Cache-Control": "no-store"})
+
+
 app = Starlette(
     lifespan=lifespan,
     routes=[
         Route("/health", health),
+        Mount("/tv", tv.app),
+        Mount("/tv-muted", SilentFiles(directory=str(MEDIA_DIR), check_dir=False)),
         Mount(
             MEDIA_PATH, OptionalDirectoryStaticFiles(directory=str(MEDIA_DIR), check_dir=False), name="media"
         ),

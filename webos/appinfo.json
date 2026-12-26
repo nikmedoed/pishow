@@ -1,0 +1,14 @@
+{
+    "id": "com.pishow.tv",
+    "version": "0.3.0",
+    "vendor": "PiShow",
+    "type": "web",
+    "requiredACG": [],
+    "main": "index.html",
+    "title": "PiShow",
+    "icon": "icon.png",
+    "largeIcon": "largeIcon.png",
+    "iconColor": "#000433",
+    "resolution": "1920x1080",
+    "disableBackHistoryAPI": true
+}

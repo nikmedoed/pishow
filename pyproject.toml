@@ -17,6 +17,7 @@ dependencies = [
     "uvloop>=0.22; sys_platform == 'linux'",
     "uvicorn>=0.40",
     "watchdog>=6",
+    "wsproto>=1.2",
 ]
 
 [dependency-groups]

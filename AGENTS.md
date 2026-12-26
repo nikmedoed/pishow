@@ -37,6 +37,20 @@ If a package is missing in `.venv`, report that the project virtual environment 
 
 ## Dependencies and release
 
+- The webOS app version is set in `webos/appinfo.json`. The Python server has
+  its own version. Keep the TV app on major version 0 before its first public
+  release. A major bump requires an explicit release decision. Bump the minor
+  version for substantial changes in app behavior or logic. Use a patch bump
+  for bug fixes. Change versions when preparing a release or when requested.
+  Local builds, installs and individual commits can reuse the current version.
+- Build TV packages without installing them using
+  `./update-webos.ps1 -BuildOnly`. Package output belongs in `dist/webos/`.
+  Keep generated IPKs out of Git and out of the app source directory.
+
+- For an authorized LG TV app update on this Windows workstation, run
+  `./update-webos.ps1`. The webOS CLI device named `lg` and its key are
+  configured outside the repository. Never commit device keys or passphrases.
+
 - Use uv sync --locked. Edit pyproject.toml, run uv lock, then regenerate with
   uv export --locked --no-dev --no-hashes --no-emit-project -o requirements.txt
   and commit both dependency files and uv.lock. Keep Linux uvloop and httptools.

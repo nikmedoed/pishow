@@ -79,7 +79,8 @@ input[type="text"] {
 }
 
 .checkbox-group input[type="checkbox"],
-.radio-group input[type="radio"] {
+.radio-group input[type="radio"],
+.caption-options input[type="radio"] {
     transform: scale(1.5);
     margin-right: 10px;
     vertical-align: middle;
@@ -88,6 +89,10 @@ input[type="text"] {
 .radio-group p {
     font-size: 1.5em;
     margin-bottom: 10px;
+}
+
+.settings-row + .radio-group p {
+    margin-top: 12px;
 }
 
 @media (max-width: 600px) {
@@ -384,12 +389,13 @@ input[type="text"] {
 
 .btn-start-tall {
     align-self: stretch;
-    justify-self: end;
+    justify-self: stretch;
     flex-direction: column;
     height: auto;
     min-height: 0;
     justify-content: center;
     padding: 8px 6px 10px;
+    box-sizing: border-box;
     width: 100%;
     white-space: normal;
     text-align: center;
@@ -757,4 +763,18 @@ input[type="text"] {
 .playback-switch:disabled {
     opacity: .55;
     cursor: default;
+}
+
+.caption-options label {
+    display: inline-block;
+    cursor: pointer;
+}
+
+.caption-style-options {
+    display: inline-block;
+    margin-left: 20px;
+}
+
+.caption-style-options label + label {
+    margin-left: 8px;
 }

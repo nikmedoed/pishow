@@ -6,6 +6,10 @@ from starlette.requests import Request
 from src.settings import device_queue_manager
 
 
+def is_tv_device(value):
+    return bool(re.fullmatch(r"lg-[0-9a-f]{32}", value))
+
+
 def valid_device_id(value):
     return bool(value and re.fullmatch(r"[A-Za-z0-9_-]{1,128}", value))
 

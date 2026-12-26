@@ -31,9 +31,10 @@ class DeviceInfo:
     mpd_music: bool = False
     sequential_mode: bool = False
     show_counters: bool = False
-    video_background: bool = False
+    video_background: bool = True
     video_sound: bool = False
     show_names: bool = False
+    name_mode: str = "short"
     collections: list[str] | None = None
     user_agent: str = ""
     ip_address: str = ""
@@ -196,10 +197,10 @@ class DeviceQueueManager:
         dq.static_background = not device_info.video_background
         return dq, device_info
 
-    def get_next(self, device_id: str) -> Optional[Union[MediaFile, Tuple[MediaFile, int, int]]]:
+    def get_next(self, device_id: str, *, counters=False) -> Optional[Union[MediaFile, Tuple[MediaFile, int, int]]]:
         dq, device_info = self.get_device_data(device_id)
         only_photo = device_info.only_photo
-        media = dq.get_next_counters(only_photo) if device_info.show_counters else dq.get_next(only_photo)
+        media = dq.get_next_counters(only_photo) if counters or device_info.show_counters else dq.get_next(only_photo)
         if media is None:
             logger.warning(f"No media found for device and settings {device_id}.")
         return media

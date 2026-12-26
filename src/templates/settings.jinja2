@@ -1,10 +1,11 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
+    {% include "components/icons.jinja2" %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>Device Settings</title>
-    <link href="/static/settings.css?v=4" rel="stylesheet"/>
+    <link href="/static/settings.css?v=6" rel="stylesheet"/>
 </head>
 <body>
 <div class="container">
@@ -18,6 +19,7 @@
         <fieldset class="playback-settings">
             <legend>Playback mode</legend>
             <div class="playback-options">
+                {% if not tv %}
                 <div>
                     <label class="playback-option">
                         <input class="playback-switch" type="checkbox" role="switch"
@@ -27,8 +29,9 @@
                     </label>
                     <small id="playback-description">Smooth transitions and optional background music.</small>
                 </div>
+                {% endif %}
                 <label class="playback-option">
-                    <input type="checkbox" name="mpd_music" disabled
+                    <input type="checkbox" name="mpd_music" {% if not tv %}disabled{% endif %}
                            {% if settings.mpd_music %}checked{% endif %}>
                     <span>Music (MPD stream)</span>
                 </label>
@@ -43,13 +46,20 @@
 
         <div class="settings-row">
             <div class="checkbox-group">
-                {% for name, label in settings_checks.items() if name not in ("modern_mode", "mpd_music") %}
+                {% for name, label in settings_checks.items() if name not in ("modern_mode", "mpd_music", "show_names") %}
                     <label>
                         <input type="checkbox" name="{{ name }}"
                                {% if settings[name] %}checked{% endif %}>
                         {{ label }}
                     </label>
                 {% endfor %}
+                <div class="caption-options">
+                    <label><input type="checkbox" name="show_names" {% if settings.show_names %}checked{% endif %}>Show file name</label>
+                    <span class="caption-style-options" role="group" aria-label="File name format">
+                        <label><input type="radio" name="caption_style" value="short" {% if settings.name_mode == 'short' %}checked{% endif %}>Name only</label>
+                        <label><input type="radio" name="caption_style" value="full" {% if settings.name_mode != 'short' %}checked{% endif %}>Full path</label>
+                    </span>
+                </div>
             </div>
             <a href="/" class="btn btn-start btn-start-tall">
                 <span class="btn-icon-line" aria-hidden="true">
@@ -116,6 +126,7 @@
             <button type="submit" class="btn">Save Settings</button>
         </div>
     </form>
+    {% if not tv %}
     <script type="module">
         (function () {
             var transitions = document.querySelector('[name="modern_mode"]');
@@ -131,6 +142,7 @@
             updateMusic();
         }());
     </script>
+    {% endif %}
     <a href="/admin" class="admin-link">Admin panel</a>
 </div>
 </body>

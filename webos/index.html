@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ru">
+<meta charset="utf-8">
+<title>PiShow</title>
+<link rel="stylesheet" href="screen.css">
+<body>
+<div id="stage"></div>
+<div id="caption"></div><div id="counter"></div>
+<div id="status">Подключение к PiShow…</div>
+<div id="music"></div>
+<div id="paused" hidden>Ⅱ   Пауза</div>
+<div id="loading" hidden>Загружаю следующий кадр…</div>
+<nav hidden>
+    <div class="remote-help">
+        <div><kbd>← →</kbd><small>Выбор</small></div>
+        <div><kbd>OK</kbd><small>Подтвердить</small></div>
+        <div><kbd>Back</kbd><small>Скрыть</small></div>
+    </div>
+    <button id="pause">Пауза</button>
+    <button id="next">Следующий</button>
+    <button id="sound">Музыка · пауза</button>
+    <button id="settings">Настройки</button>
+</nav>
+<aside hidden>
+    <header>Настройки показа</header>
+    <div id="notice"></div>
+    <section><h2>Воспроизведение</h2><div id="list"></div></section>
+    <section id="library">
+        <div class="library-heading"><h2>Папки — отметьте или запустите</h2><div id="selected"></div></div>
+        <div id="folders"></div>
+    </section>
+    <footer>
+        <button id="save">Сохранить</button>
+        <button id="done">Сохранить и вернуться</button>
+        <button id="back">Отмена</button>
+        <button id="restart">Начать очередь заново</button>
+        <button id="address" type="button">Адрес сервера</button>
+    </footer>
+</aside>
+<form hidden novalidate>
+    <h2>Адрес сервера PiShow</h2>
+    <div class="endpoint">
+        <button type="button" id="protocol">HTTP</button>
+        <button type="button" id="host-mode">IP</button>
+        <span id="ip-fields">
+            <input type="number" aria-label="Первое число IP" inputmode="numeric"> .
+            <input type="number" aria-label="Второе число IP" inputmode="numeric"> .
+            <input type="number" aria-label="Третье число IP" inputmode="numeric"> .
+            <input type="number" aria-label="Четвёртое число IP" inputmode="numeric">
+            <label for="port">Порт</label>
+            <input type="number" id="port" aria-label="Порт" inputmode="numeric" placeholder="7777">
+        </span>
+        <input type="text" id="domain" aria-label="Домен" placeholder="pishow.local" autocapitalize="off" spellcheck="false" hidden>
+    </div>
+    <button>Подключить</button>
+    <button type="button" id="cancel">Отмена</button>
+    <div id="invalid"></div>
+</form>
+<script src="language.js"></script>
+<script src="controls.js"></script>
+<script src="player.js"></script>
+</body>
+</html>

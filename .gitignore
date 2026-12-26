@@ -10,6 +10,7 @@ __pycache__/
 .Python
 build/
 dist/
+*.ipk
 .eggs/
 *.egg-info/
 *.egg
@@ -142,8 +143,6 @@ node_modules
 # Output
 .output
 /.svelte-kit
-/build
-/dist
 
 # Env
 .env
@@ -166,7 +165,6 @@ yarn-error.log*
 pnpm-debug.log*
 lerna-debug.log*
 
-dist
 dist-ssr
 *.local
 

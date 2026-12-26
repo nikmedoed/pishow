@@ -120,16 +120,30 @@ async def watch_listeners():
             idle_since = None
 
 
-async def start_music(request):
+async def pause_mpd():
+    async with mpd_connection() as command:
+        await command("pause 1")
+
+
+async def start_music(request, tv_id=None):
     global _last_start
-    device = request.cookies.get("device_id")
+    device = tv_id or request.cookies.get("device_id")
     if not device or request.headers.get("x-pishow") != "music":
         return JSONResponse({}, 403)
+    if tv_id and tv_id not in device_queue_manager.devices_info:
+        return JSONResponse({}, 403)
     info = await on_device_worker(device_queue_manager.get_device_info, device)
-    if not (info.modern_mode and info.mpd_music):
+    if not ((tv_id or info.modern_mode) and info.mpd_music):
         return JSONResponse({}, 403)
     try:
         async with _start_lock:
+            if tv_id and request.query_params.get("action") == "pause":
+                await asyncio.wait_for(pause_mpd(), 10)
+                return JSONResponse({"paused": True})
+            if tv_id and request.query_params.get("action") == "keep":
+                # A playing TV video temporarily owns the hardware player.
+                _last_start = asyncio.get_running_loop().time()
+                return JSONResponse({})
             await asyncio.wait_for(start_mpd(), 10)
             _last_start = asyncio.get_running_loop().time()
     except (OSError, ValueError, asyncio.TimeoutError):
@@ -138,3 +152,41 @@ async def start_music(request):
 
 
 routes = [Route("/music/start", start_music, methods=["POST"])]
+
+
+async def tv_pcm(socket):
+    from starlette.websockets import WebSocketDisconnect
+
+    from src.utils.device import is_tv_device
+
+    if socket.headers.get("origin") not in {"null", "file://", "file://com.pishow.tv"}:
+        return await socket.close()
+    await socket.accept()
+    try:
+        device = await asyncio.wait_for(socket.receive_text(), 5)
+        if not is_tv_device(device) or device not in device_queue_manager.devices_info:
+            return await socket.close(1008)
+        info = await on_device_worker(device_queue_manager.get_device_info, device)
+        if not info.mpd_music:
+            return await socket.close(1008)
+
+        url = os.getenv("MPD_STREAM_URL") or "http://127.0.0.1:8000/stream.mp3"
+        if url.startswith("/"):
+            url = "http://127.0.0.1:7777" + url
+        process = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-nostdin", "-loglevel", "error", "-probesize", "8192",
+            "-analyzeduration", "100000", "-i", url, "-vn", "-ac", "2", "-ar", "44100",
+            "-f", "s16le", "pipe:1", stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
+        )
+        try:
+            while True:
+                chunk = await asyncio.wait_for(process.stdout.readexactly(17640), 25)
+                await asyncio.wait_for(socket.send_bytes(chunk), 5)
+        finally:
+            if process.returncode is None:
+                process.kill()
+            await process.communicate()
+    except WebSocketDisconnect:
+        return
+    except (asyncio.IncompleteReadError, asyncio.TimeoutError, OSError):
+        await socket.close(1011)
