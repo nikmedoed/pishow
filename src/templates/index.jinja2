@@ -1,16 +1,18 @@
 <!DOCTYPE html>
 <html lang="ru">
 <head>
-    {% include "components/icons.jinja2" %}
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="format-detection" content="telephone=no">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    {% include "components/icons.jinja2" %}
     {% if refresh_time %}
         <meta http-equiv="refresh" content="{{ refresh_time }}">
     {% endif %}
     <title>Slideshow</title>
-    <link href="/static/old.css" rel="stylesheet"/>
+    <link href="/static/old.css?v=2" rel="stylesheet"/>
 </head>
-<body>
+<body class="legacy-slideshow">
 
 {% if is_video and dynamic_background %}
     <video id="background-video" src="{{ file_url }}" autoplay muted loop playsinline webkit-playsinline></video>

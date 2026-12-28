@@ -2,7 +2,7 @@
 
 [English](README.MD) · [Приложение для LG webOS](webos/README.md#на-русском)
 
-<img src="src/static/pishow-icon-rounded.png" alt="Иконка Pishow" width="120">
+<img src="src/static/pishow-icon.svg" alt="Иконка Pishow" width="120">
 
 Превратите старый телевизор или планшет в фоторамку с видео. Pishow запускается на компьютере в домашней сети и показывает файлы из выбранной папки. Классический показ автоматически меняет кадры даже с отключённым JavaScript. Его использовали на iPad 2 с iOS 9.3.5 и телевизоре LG с webOS 3.0.
 

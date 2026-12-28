@@ -2,7 +2,7 @@
 
 [Русский](README.ru.md) · [LG webOS app](webos/README.md)
 
-<img src="src/static/pishow-icon-rounded.png" alt="Pishow icon" width="120">
+<img src="src/static/pishow-icon.svg" alt="Pishow icon" width="120">
 
 Turn an old TV or tablet into a photo and video frame. Pishow runs on a computer in your home network and shows media from a folder you choose. The classic slideshow advances automatically with JavaScript disabled. It has been used on an iPad 2 with iOS 9.3.5 and an LG TV with webOS 3.0.
 

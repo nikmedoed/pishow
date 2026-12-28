@@ -100,3 +100,20 @@ body {
     color: rgba(255, 255, 255, 0.6);
     font-size: 0.8em;
 }
+
+.legacy-slideshow .counters,
+.legacy-slideshow .file-name {
+    bottom: 0;
+}
+
+@supports (-webkit-touch-callout: none) {
+    body.legacy-slideshow {
+        position: fixed;
+        top: 0;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        width: auto;
+        height: auto;
+    }
+}
