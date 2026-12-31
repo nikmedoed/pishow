@@ -2,8 +2,10 @@ name: Distribution
 
 on:
   pull_request:
+    paths-ignore: &android_only ['android-tv/**', '.github/workflows/android.yml']
   push:
     branches: [main]
+    paths-ignore: *android_only
     tags: ['v*']
   workflow_dispatch:
 

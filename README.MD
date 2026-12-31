@@ -1,6 +1,6 @@
 # Pishow
 
-[Русский](README.ru.md) · [LG webOS app](webos/README.md)
+[Русский](README.ru.md) · [LG webOS app](webos/README.md) · [Android TV](android-tv/README.md)
 
 <img src="src/static/pishow-icon.svg" alt="Pishow icon" width="120">
 

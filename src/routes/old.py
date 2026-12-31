@@ -16,8 +16,9 @@ from src.utils.video_background import get_static_background_path
 
 def _select_slide(request: Request, tv_id=None):
     if tv_id and tv_id not in device_queue_manager.devices_info:
+        name = "PiShow Android TV" if request.headers.get("user-agent") == "PiShow Android TV" else "PiShow LG TV"
         device_queue_manager.update_device_info(
-            tv_id, name="PiShow LG TV", modern_mode=True, mpd_music=True
+            tv_id, name=name, modern_mode=True, mpd_music=True
         )
     device_id = get_device_id(request, tv_id or request.cookies.get("device_id"))
     device_info = device_queue_manager.get_device_info(device_id)

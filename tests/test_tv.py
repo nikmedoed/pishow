@@ -110,3 +110,16 @@ def test_tv_pcm(monkeypatch):
             assert socket.receive()["type"] == "websocket.close"
         process.kill.assert_called_once()
         process.communicate.assert_awaited_once()
+
+
+def test_android_tv_registration_and_audio_settings():
+    headers = {"X-Pishow-TV": "lg-" + "d" * 32, "User-Agent": "PiShow Android TV"}
+    with TestClient(app) as client:
+        client.get("/tv/slide", headers=headers)
+        assert client.get("/tv/settings", headers=headers).json()["name"] == "PiShow Android TV"
+        for sound in (True, False):
+            form = {"name": "Projector", "mpd_music": "on", "video_sound": "on" if sound else "off"}
+            assert client.post("/tv/settings", headers=headers, data=form).status_code == 200
+            slide = client.get("/tv/slide", headers=headers).json()
+            assert slide["music"] and slide["sound"] is sound
+            assert client.get("/tv/settings", headers=headers).json()["name"] == "Projector"
