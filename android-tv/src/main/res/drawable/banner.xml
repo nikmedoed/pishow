@@ -1,0 +1,11 @@
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android"
+    android:paddingMode="stack">
+    <item android:drawable="@drawable/banner_wordmark" />
+    <item>
+        <inset android:drawable="@drawable/logo"
+            android:insetLeft="9%"
+            android:insetTop="27%"
+            android:insetRight="65%"
+            android:insetBottom="27%" />
+    </item>
+</layer-list>
